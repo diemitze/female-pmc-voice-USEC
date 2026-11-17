@@ -37,6 +37,7 @@ public record ModMetadata : IModMetadata
 public class FemalePMCVoiceMod(
     WTTServerCommonLib.WTTServerCommonLib wttCommon,
     BotTable botTable,
+    IReadOnlyList<SptMod> loadedMods,
     ISptLogger<FemalePMCVoiceMod> logger
 ) : IOnLoad
 {
@@ -46,6 +47,9 @@ public class FemalePMCVoiceMod(
     // Resolved from the DLL so a renamed mod folder still finds its config.
     private static readonly string ConfigPath = SysPath.Combine(
         SysPath.GetDirectoryName(typeof(FemalePMCVoiceMod).Assembly.Location)!, "config", "config.json");
+
+    // Read by FemalePmcAppearanceService, which loads after this.
+    public static VoiceConfig Config { get; private set; } = new();
 
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
@@ -57,11 +61,20 @@ public class FemalePMCVoiceMod(
     public async Task OnLoadAsync(CancellationToken cancellationToken)
     {
         await wttCommon.CustomVoiceService.CreateCustomVoices(Assembly.GetExecutingAssembly());
-        AddVoiceToBotPool(LoadConfig());
+        Config = LoadConfig();
+        AddVoiceToBotPool(Config);
     }
 
     private void AddVoiceToBotPool(VoiceConfig cfg)
     {
+        // With PBT, FemalePmcAppearanceService rolls the chance per PMC instead, and a pool
+        // weight on top would count it twice.
+        if (loadedMods.Any(m => m.ModMetadata.ModGuid == FemalePmcAppearanceService.PbtGuid))
+        {
+            logger.Info("[FemalePMCVoice] PBT found - the bot chance is rolled per PMC name instead of the voice pool.");
+            return;
+        }
+
         var share = Math.Clamp(cfg.BotVoiceChancePercent, 0d, 95d) / 100d;
         if (share <= 0d)
         {

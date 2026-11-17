@@ -12,7 +12,7 @@ using UnityEngine;
 
 namespace FemalePMCSoundPatch
 {
-    [BepInPlugin("com.20fpsguy.femalepmcvoice", "Female PMC Voice", "1.0.6")]
+    [BepInPlugin("com.20fpsguy.femalepmcvoice", "Female PMC Voice", "1.0.8")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource L;
@@ -200,22 +200,32 @@ namespace FemalePMCSoundPatch
                 src = go.AddComponent<AudioSource>();
                 src.loop = true;
                 src.playOnAwake = false;
-                src.clip = clip;
-                src.volume = clip.name.IndexOf("sprint", StringComparison.OrdinalIgnoreCase) >= 0
-                    ? BreathSprintVolume : BreathHurtVolume;
 
                 bool local = IsYourPlayer(p);
                 src.spatialBlend = local ? 0f : 1f;
                 if (!local)
                 {
-                    src.minDistance = 3f;
-                    src.maxDistance = 50f;
-                    src.rolloffMode = AudioRolloffMode.Linear;
+                    // Linear 3-50m outside the mixer kept far bots loud and unmuffled, so their
+                    // breathing sounded like it was right next to you. Same fix as the death scream.
+                    src.spread = 0f;
+                    src.dopplerLevel = 0f;
+                    src.rolloffMode = AudioRolloffMode.Logarithmic;
+                    src.minDistance = 1.5f;
+                    src.maxDistance = 40f;
                 }
                 _breath[id] = src;
             }
+            // Muffling changes as bots move behind walls, so refresh it every tick.
+            if (src.spatialBlend > 0f) src.outputAudioMixerGroup = DeathScreamPatch.SpeechMixerFor(p);
             _breathOwner[id] = p;
-            if (src.clip != clip) { src.Stop(); src.clip = clip; }
+            if (src.clip != clip)
+            {
+                src.Stop();
+                src.clip = clip;
+                // Per clip, since a bot can go from sprint breath to hurt breath on one source.
+                src.volume = clip.name.IndexOf("sprint", StringComparison.OrdinalIgnoreCase) >= 0
+                    ? BreathSprintVolume : BreathHurtVolume;
+            }
             if (!src.isPlaying) src.Play();
         }
 
@@ -405,7 +415,8 @@ namespace FemalePMCSoundPatch
         internal static bool IsInPain(Player p)
         {
             var ids = EffectIds(p);
-            return !ids.Any(IsPainkiller) && ids.Any(id => id.IndexOf("pain", StringComparison.OrdinalIgnoreCase) >= 0);
+            // Exact name: a substring also caught the gym's MusclePain and muted whole raids.
+            return !ids.Any(IsPainkiller) && ids.Any(id => id.Split('|').Contains("Pain"));
         }
 
         internal static bool HasPainkiller(Player p) => EffectIds(p).Any(IsPainkiller);
@@ -576,6 +587,7 @@ namespace FemalePMCSoundPatch
             if (__0 == EPhraseTrigger.OnBreath)
                 return Plugin.Instance?.IsLocalWindedDebounced() ?? true;
 
+            // Deliberate, Y menu and F1 included: you can't talk while in pain until a painkiller.
             if (Plugin.LocalSuppressTacticalCallouts(__0)) return false;
             return true;
         }
@@ -689,7 +701,7 @@ namespace FemalePMCSoundPatch
         }
 
         // Same choice Player.UpdateMuffledState makes for an observed player's speech.
-        private static UnityEngine.Audio.AudioMixerGroup SpeechMixerFor(Player player)
+        internal static UnityEngine.Audio.AudioMixerGroup SpeechMixerFor(Player player)
         {
             if (!MonoBehaviourSingleton<BetterAudio>.Instantiated) return null;
             var audio = MonoBehaviourSingleton<BetterAudio>.Instance;
@@ -724,6 +736,25 @@ namespace FemalePMCSoundPatch
                 }
             }
             catch (Exception e) { Plugin.L.LogError("[DS] Postfix: " + e); }
+        }
+    }
+
+    // The breath loop already covers other players, so their native breath played on top of it.
+    // Hooked here, not PlayPhraseClip, because that one-line wrapper can be inlined.
+    [HarmonyPatch]
+    internal static class OtherPlayerBreathPatch
+    {
+        static MethodBase TargetMethod() =>
+            AccessTools.Method(typeof(Player), "PlaySpeechFromTime", new[] { typeof(TaggedClip), typeof(float) });
+
+        static bool Prepare() => Plugin.CanPatch(TargetMethod(), nameof(OtherPlayerBreathPatch));
+
+        [HarmonyPrefix]
+        static bool Prefix(Player __instance, TaggedClip clip)
+        {
+            if (__instance == null || __instance.IsYourPlayer) return true;
+            var name = clip?.Clip != null ? clip.Clip.name : null;
+            return name == null || !name.StartsWith(Plugin.VoiceClipPrefix + "breath", StringComparison.OrdinalIgnoreCase);
         }
     }
 }
