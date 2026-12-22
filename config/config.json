@@ -1,0 +1,8 @@
+{
+  // Share of USEC PMC bots that spawn with the female voice, in percent (0 disables).
+  "botVoiceChancePercent": 15.0,
+
+  // Bot type files under bots/types/ that get the voice added to their pool.
+  // PMCs are built from "pmcusec" (an old "usec" entry is read as "pmcusec").
+  "botTypes": [ "pmcusec" ]
+}

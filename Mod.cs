@@ -1,4 +1,3 @@
-﻿using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using SysPath = System.IO.Path;
@@ -19,13 +18,10 @@ public record ModMetadata : IModMetadata
     public string Author { get; init; } = "20fpsguy";
     public SemanticVersioning.Version Version { get; init; } =
         new(typeof(ModMetadata).Assembly.GetName().Version!.ToString(3));
-    public Range SptVersion { get; init; } = new("~4.1.0");
+    public Range SptVersion { get; init; } = new("~5.0.0");
     public string License { get; init; } = "CC BY-NC-ND 4.0";
     public bool HasPrepatcher { get; init; }
-    public Dictionary<string, Range>? ModDependencies { get; init; } = new()
-    {
-        { "com.wtt.commonlib", new Range("~3.0.0") }
-    };
+    public Dictionary<string, Range>? ModDependencies { get; init; }
     public string? Url { get; init; }
     public List<string>? Contributors { get; init; }
     public List<string>? Incompatibilities { get; init; }
@@ -35,7 +31,7 @@ public record ModMetadata : IModMetadata
 // reset to a vanilla one.
 [Injectable(TypePriority = OnLoadOrder.GameCallbacks + 2)]
 public class FemalePMCVoiceMod(
-    WTTServerCommonLib.WTTServerCommonLib wttCommon,
+    VoiceRegistration voices,
     BotTable botTable,
     IReadOnlyList<SptMod> loadedMods,
     ISptLogger<FemalePMCVoiceMod> logger
@@ -58,11 +54,13 @@ public class FemalePMCVoiceMod(
         AllowTrailingCommas = true,
     };
 
-    public async Task OnLoadAsync(CancellationToken cancellationToken)
+    public Task OnLoadAsync(CancellationToken cancellationToken)
     {
-        await wttCommon.CustomVoiceService.CreateCustomVoices(Assembly.GetExecutingAssembly());
+        voices.Register(SysPath.Combine(
+            SysPath.GetDirectoryName(typeof(FemalePMCVoiceMod).Assembly.Location)!, "db", "CustomVoices", "female_pmc.json"));
         Config = LoadConfig();
         AddVoiceToBotPool(Config);
+        return Task.CompletedTask;
     }
 
     private void AddVoiceToBotPool(VoiceConfig cfg)
@@ -90,41 +88,49 @@ public class FemalePMCVoiceMod(
                 continue;
             }
 
-            var voice = botType?.BotAppearance?.Voice;
-            if (voice is null)
-            {
-                logger.Warning($"[FemalePMCVoice] bot type '{key}' has no voice pool - skipped.");
-                continue;
-            }
+            if (botType is null) continue;
 
-            // Derived from the current total so the share holds when other mods add voices.
-            voice.Remove(new MongoId(VoiceId));
-            var othersTotal = voice.Values.Sum();
-            if (othersTotal <= 0d)
-            {
-                logger.Warning($"[FemalePMCVoice] bot type '{key}' voice pool is empty - skipped.");
-                continue;
-            }
-
-            // At least 1, or a tiny chance on a small pool rounds to never.
-            var weight = Math.Max(1d, Math.Round(othersTotal * share / (1d - share)));
-            voice[new MongoId(VoiceId)] = weight;
-
-            var actual = weight / (othersTotal + weight) * 100d;
-            logger.Success(
-                $"[FemalePMCVoice] '{key}': weight {weight} of {othersTotal + weight} -> {actual:F1}% of bots.");
+            // A difficulty variant replaces the whole appearance, so each one needs the voice too.
+            AddVoiceToPool(botType.BotAppearance?.Voice, share, key);
+            foreach (var (difficulty, variant) in botType.DifficultyVariants ?? [])
+                AddVoiceToPool(variant.BotAppearance?.Voice, share, $"{key}/{difficulty}");
         }
     }
 
-    // PMCs are generated from the side template (usec/bear), not pmcusec/pmcbear, so
-    // configs from 1.0.5 and earlier pointed at a pool that is never rolled.
+    private void AddVoiceToPool(Dictionary<MongoId, double>? voice, double share, string label)
+    {
+        if (voice is null)
+        {
+            logger.Warning($"[FemalePMCVoice] bot type '{label}' has no voice pool - skipped.");
+            return;
+        }
+
+        // Derived from the current total so the share holds when other mods add voices.
+        voice.Remove(new MongoId(VoiceId));
+        var othersTotal = voice.Values.Sum();
+        if (othersTotal <= 0d)
+        {
+            logger.Warning($"[FemalePMCVoice] bot type '{label}' voice pool is empty - skipped.");
+            return;
+        }
+
+        // At least 1, or a tiny chance on a small pool rounds to never.
+        var weight = Math.Max(1d, Math.Round(othersTotal * share / (1d - share)));
+        voice[new MongoId(VoiceId)] = weight;
+
+        var actual = weight / (othersTotal + weight) * 100d;
+        logger.Success(
+            $"[FemalePMCVoice] '{label}': weight {weight} of {othersTotal + weight} -> {actual:F1}% of bots.");
+    }
+
+    // 5.0 generates PMCs from pmcusec/pmcbear. 4.1 configs name the old side templates.
     private static string NormalizeBotType(string name)
     {
         var key = name.ToLowerInvariant();
         return key switch
         {
-            "pmcusec" => "usec",
-            "pmcbear" => "bear",
+            "usec" => "pmcusec",
+            "bear" => "pmcbear",
             _ => key,
         };
     }
@@ -154,5 +160,5 @@ public record VoiceConfig
     public double BotVoiceChancePercent { get; init; } = 15d;
 
     [JsonPropertyName("botTypes")]
-    public List<string> BotTypes { get; init; } = ["usec"];
+    public List<string> BotTypes { get; init; } = ["pmcusec"];
 }

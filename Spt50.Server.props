@@ -1,0 +1,44 @@
+<Project>
+  <!-- Shared settings for SPT 5.0 server mods (net10.0, SPTarkov.* 5.0.0, no NuGet packages, build against the install). -->
+  <PropertyGroup>
+    <Spt50Dir Condition="'$(Spt50Dir)' == ''">D:\SPT 5.0</Spt50Dir>
+    <Spt50Runtime>$(Spt50Dir)\SPT_Runtime</Spt50Runtime>
+    <ServerModsDir>$(Spt50Runtime)\user\mods</ServerModsDir>
+    <TargetFramework Condition="'$(TargetFramework)' == ''">net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <OutputType>Library</OutputType>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <OutputPath>bin\$(Configuration)\</OutputPath>
+    <!-- Core is 5.0.0.0; the loader refuses mods that reference a newer SPTarkov.Server.Core than the running server. -->
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <!-- The server host is Microsoft.NETCore.App + Microsoft.AspNetCore.App (SPT.Server.runtimeconfig.json). -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <!-- Private=false keeps the server's own dlls out of bin\. Everything in the mod folder's top level is loaded as a mod assembly, so a stray copy would shadow or clash. -->
+  <ItemGroup>
+    <Reference Include="SPTarkov.Server.Core" HintPath="$(Spt50Runtime)\SPTarkov.Server.Core.dll" Private="false" />
+    <Reference Include="SPTarkov.DI" HintPath="$(Spt50Runtime)\SPTarkov.DI.dll" Private="false" />
+    <Reference Include="SPTarkov.Common" HintPath="$(Spt50Runtime)\SPTarkov.Common.dll" Private="false" />
+    <Reference Include="SPTarkov.Server.Web" HintPath="$(Spt50Runtime)\SPTarkov.Server.Web.dll" Private="false" />
+    <Reference Include="SemanticVersioning" HintPath="$(Spt50Runtime)\SemanticVersioning.dll" Private="false" />
+    <Reference Include="Spectre.Console" HintPath="$(Spt50Runtime)\Spectre.Console.dll" Private="false" />
+  </ItemGroup>
+
+  <!-- Opt out with -p:Spt50Deploy=false. Config\ ships beside the dll (mods read json from their own folder); .cs files in it are excluded. -->
+  <Target Name="DeployToSpt50Server" AfterTargets="Build" Condition="'$(Spt50Deploy)' != 'false'">
+    <ItemGroup>
+      <Spt50ConfigFiles Include="Config\**\*" Exclude="Config\**\*.cs" />
+    </ItemGroup>
+    <MakeDir Directories="$(ServerModsDir)\$(AssemblyName)" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(ServerModsDir)\$(AssemblyName)" />
+    <Copy SourceFiles="@(Spt50ConfigFiles)"
+          DestinationFiles="@(Spt50ConfigFiles->'$(ServerModsDir)\$(AssemblyName)\Config\%(RecursiveDir)%(Filename)%(Extension)')"
+          Condition="'@(Spt50ConfigFiles)' != ''" />
+  </Target>
+</Project>

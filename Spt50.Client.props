@@ -1,0 +1,32 @@
+<Project>
+  <!-- Shared settings for SPT 5.0 (IL2CPP, BepInEx 6 BE, .NET 10) client plugins. -->
+  <PropertyGroup>
+    <Spt50Dir Condition="'$(Spt50Dir)' == ''">D:\SPT 5.0</Spt50Dir>
+    <TargetFramework Condition="'$(TargetFramework)' == ''">net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <NoWarn>$(NoWarn);CS0436;CS0618;CS1701;NU1701</NoWarn>
+    <DebugType>portable</DebugType>
+    <DefineConstants>$(DefineConstants);SPT50;IL2CPP</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="$(Spt50Dir)\BepInEx\core\BepInEx.Core.dll" Private="false" />
+    <Reference Include="$(Spt50Dir)\BepInEx\core\BepInEx.Unity.IL2CPP.dll" Private="false" />
+    <Reference Include="$(Spt50Dir)\BepInEx\core\BepInEx.Unity.Common.dll" Private="false" />
+    <Reference Include="$(Spt50Dir)\BepInEx\core\Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="$(Spt50Dir)\BepInEx\core\Il2CppInterop.Common.dll" Private="false" />
+    <Reference Include="$(Spt50Dir)\BepInEx\core\0Harmony.dll" Private="false" />
+    <Reference Include="$(Spt50Dir)\BepInEx\plugins\sptushonka\SPTushonka.Reflection.dll" Private="false" />
+    <Reference Include="$(Spt50Dir)\BepInEx\interop\*.dll" Private="false" />
+  </ItemGroup>
+
+  <!-- Opt out with /p:Spt50Deploy=false. Deploys to a per-mod folder so removal is one delete. -->
+  <Target Name="DeployToSpt50" AfterTargets="Build" Condition="'$(Spt50Deploy)' != 'false'">
+    <MakeDir Directories="$(Spt50Dir)\BepInEx\plugins\$(AssemblyName)" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(Spt50Dir)\BepInEx\plugins\$(AssemblyName)" />
+  </Target>
+</Project>
